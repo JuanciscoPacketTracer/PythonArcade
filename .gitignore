@@ -26,6 +26,7 @@ dist/
 
 # ---- Artefactos locales de la arcade ----
 runs/
+shots/
 *.db
 *.db-journal
 *.sqlite

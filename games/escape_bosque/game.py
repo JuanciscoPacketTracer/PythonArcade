@@ -1,11 +1,24 @@
+import sys
+from pathlib import Path
+
 from ursina import *
-from ursina.lights import AmbientLight, DirectionalLight, PointLight
+from ursina.lights import AmbientLight, DirectionalLight
 from random import choice, randint, random
 from perlin_noise import PerlinNoise
 from math import radians, sin, cos
-app = Ursina()
+
+# Permite ejecutar el archivo directamente: python games/escape_bosque/game.py
+if __package__ in (None, ''):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from core import boot
+
 # === CONFIGURACIÓN GENERAL ===
-WINDOW_TITLE = "Escape del bosque"
+WINDOW_TITLE = "PyRepoArcade · Escape del bosque"
+
+# Los recursos se buscan por nombre en games/escape_bosque/assets y shared/assets.
+boot.prepare_assets('escape_bosque')
+app = boot.create_app(WINDOW_TITLE, size=(1280, 720))
 AREA_WIDTH = 10
 GROUND_TEXTURES = [f'g{i}.png' for i in range(1, 13)]
 INITIAL_SPEED = 6
@@ -41,29 +54,67 @@ COIN_COLOR = color.yellow
 MAGNET_COLOR = color.gray
 SHIELD_COLOR = color.white
 SLOWMO_COLOR = color.yellow
+WATER_COLOR = color.rgb(140, 190, 255)
 
-coin_model = load_model('coin.obj')
-magnet_model = load_model('magnet.obj')
-soda_model = load_model('soda.obj')
+# Modelos comprimidos .bam: mismo contenido que los .obj pero cargan mucho más rápido.
+# Los .obj originales quedan en assets/models_src/ por si hay que regenerarlos.
+coin_model = load_model('coin.bam')
+magnet_model = load_model('magnet.bam')
+soda_model = load_model('soda.bam')
 
 player_stages = [
-    {'model': load_model('c1.obj'), 'color': color.orange, 'scale': 0.5, 'score': 0},
-    {'model': load_model('c2.obj'), 'color': color.red,    'scale': 0.6, 'score': 250},
-    {'model': load_model('c3.obj'), 'color': color.orange, 'scale': 0.5, 'score': 650},
-    {'model': load_model('c4.obj'), 'color': color.black,  'scale': 0.6, 'score': 1000}
+    {'model': load_model('c1.bam'), 'color': color.orange, 'scale': 0.5, 'score': 0},
+    {'model': load_model('c2.bam'), 'color': color.red,    'scale': 0.6, 'score': 250},
+    {'model': load_model('c3.bam'), 'color': color.orange, 'scale': 0.5, 'score': 650},
+    {'model': load_model('c4.bam'), 'color': color.black,  'scale': 0.6, 'score': 1000}
 ]
 
 stages = [
     {'score': 0,    'player': player_stages[0], 'bg': 'bg1.png', 'music': 'm1.mp3'},
-    {'score': 300,  'player': player_stages[1], 'bg': 'bg2.png', 'music': 'm2.ogg'},
-    {'score': 750,  'player': player_stages[2], 'bg': 'bg3.png', 'music': 'm3.mp3'},
-    {'score': 1500, 'player': player_stages[3], 'bg': 'bg4.png', 'music': 'm4.mp3'}
+    {'score': 300,  'player': player_stages[1], 'bg': 'escape_bg2.png', 'music': 'm2.ogg'},
+    {'score': 750,  'player': player_stages[2], 'bg': 'escape_bg3.png', 'music': 'm3.mp3'},
+    {'score': 1500, 'player': player_stages[3], 'bg': 'escape_bg4.png', 'music': 'm4.mp3'}
 ]
 
-STATE_MENU, STATE_PLAYING, STATE_GAMEOVER = 0, 1, 2
+STATE_MENU, STATE_PLAYING, STATE_PAUSED, STATE_GAMEOVER = 0, 1, 2, 3
 state = STATE_MENU
 
-score = best_score = speed = speed_timer = 0
+SLOWMO_FACTOR = 0.5
+SODA_FACTOR = 1.6
+WATER_FACTOR = 0.7
+
+
+class SpeedController:
+    """Velocidad de avance calculada a partir de una base y varios modificadores.
+
+    Antes se multiplicaba y dividía el valor vigente (`speed *= 0.5` / `*= 2`),
+    de modo que encadenar power-ups corrompía la velocidad para siempre. Aquí el
+    valor siempre se recalcula desde `base`, así que activar y desactivar es
+    idempotente y los modificadores no se pisan entre sí.
+    """
+
+    def __init__(self, base: float) -> None:
+        self.base = base          # la dificultad progresiva escribe aquí
+        self.time_bonus = 0.0
+        self.slowmo = False
+        self.soda = False
+        self.water = False
+
+    @property
+    def value(self) -> float:
+        factor = 1.0
+        if self.slowmo:
+            factor *= SLOWMO_FACTOR
+        if self.soda:
+            factor *= SODA_FACTOR
+        if self.water:
+            factor *= WATER_FACTOR
+        return (self.base + self.time_bonus) * factor
+
+
+speed = SpeedController(INITIAL_SPEED)
+
+score = best_score = speed_timer = 0
 combo = combo_timer = 0
 COMBO_DURATION = 3
 invincible = False
@@ -79,20 +130,22 @@ jump_count = 0
 space_was_held = False
 soda_active = False
 soda_timer = 0
-original_speed = INITIAL_SPEED
 double_jump_enabled = False
 current_stage = 0
 stage_music = None
+muted = False
+on_water = False
 
 ground_blocks, obstacles, coins, powerups, fireballs = [], [], [], [], []
+ground_columns: dict[int, list] = {}
 
 # === SONIDOS ===
 E1_sound = Audio('E1.ogg', autoplay=False)
 E2_sound = Audio('E2.ogg', autoplay=False)
 E3_sound = Audio('E3.ogg', autoplay=False)
 jump_sound     = Audio('jump.wav', autoplay=False)
-coin_sound     = Audio('coin.ogg', autoplay=False)
-gameover_sound = Audio('gameover.ogg', autoplay=False)
+coin_sound     = Audio('bell.ogg', autoplay=False)
+gameover_sound = Audio('end.ogg', autoplay=False)
 magnet_sound   = Audio('magnet.ogg', autoplay=False)
 shield_sound   = Audio('shield.ogg', autoplay=False)
 slowmo_sound   = Audio('slowmo.wav', autoplay=False)
@@ -101,6 +154,19 @@ fireball_sound = Audio('fire.ogg', autoplay=False)
 soda_sound     = Audio('soda.mp3', autoplay=False)
 WATER_TEXTURE  = 'water.png'
 SPLASH_SOUND   = Audio('splash.ogg', autoplay=False)
+
+
+def play_sfx(sound: Audio) -> None:
+    """Reproduce un efecto de sonido salvo que el juego esté silenciado."""
+    if not muted:
+        sound.play()
+
+
+def stop_music() -> None:
+    global stage_music
+    if stage_music:
+        stage_music.stop()
+        stage_music = None
 
 
 window.title = WINDOW_TITLE
@@ -115,8 +181,9 @@ def get_terrain_height(x, z):
 
 def play_stage_music(stage_idx):
     global stage_music
-    if stage_music:
-        stage_music.stop()
+    stop_music()
+    if muted:
+        return
     stage_music = Audio(stages[stage_idx]['music'], loop=True, autoplay=True, volume=0.5)
 
 def get_stage_index(score):
@@ -146,68 +213,72 @@ play_stage_music(0)
 
 def create_texts():
     return {
-        'title':    Text('ESCAPE DE CUBOLANDIA', origin=(0,0), scale=3, color=color.black, background=False),
-        'prompt':   Text('Presiona ENTER para comenzar', origin=(0,0), scale=1.5, color=color.black, y=-0.2, background=False),
-        'score':    Text('', position=(-.85, .45), scale=1.5, color=color.black, background=True, parent=camera.ui),
-        'best':     Text('', position=(-.85, .3),  scale=1.2, color=color.gray,  background=True, parent=camera.ui),
-        'combo':    Text('', position=(-.85, .15), scale=1.2, color=color.rgb(255,150,0), background=True, parent=camera.ui),
-        'magnet':   Text('', position=(-.85, .05), scale=1.2, color=MAGNET_COLOR, background=True, parent=camera.ui),
-        'shield':   Text('', position=(-.85, -.05), scale=1.2, color=SHIELD_COLOR, background=True, parent=camera.ui),
-        'slowmo':   Text('', position=(-.85, -.15), scale=1.2, color=SLOWMO_COLOR, background=True, parent=camera.ui),
-        'gameover': Text('', origin=(0,0), scale=2, color=color.red, background=True),
-        'restart':  Text('', origin=(0,-.1), scale=1.5, color=color.white, background=True)
+        'title':    Text('ESCAPE DEL BOSQUE', origin=(0,0), scale=3, color=color.white, background=True),
+        'prompt':   Text('Presiona ENTER para comenzar', origin=(0,0), scale=1.5, color=color.white, y=-0.2, background=True),
+        'controls': Text('A / D mover  ·  ESPACIO saltar  ·  CLIC disparar\nM silenciar  ·  ESC pausa',
+                         origin=(0,0), scale=1.0, color=color.rgb(230,230,230), y=-0.34, background=True),
+        'score':    Text('', position=(-.85, .45), scale=1.5, color=color.white, background=True, parent=camera.ui),
+        'best':     Text('', position=(-.85, .33), scale=1.2, color=color.rgb(205,205,205), background=True, parent=camera.ui),
+        'combo':    Text('', position=(-.85, .23), scale=1.2, color=color.rgb(255,150,0), background=True, parent=camera.ui),
+        'magnet':   Text('', position=(-.85, .15), scale=1.2, color=color.rgb(200,200,200), background=True, parent=camera.ui),
+        'shield':   Text('', position=(-.85, .05), scale=1.2, color=color.white, background=True, parent=camera.ui),
+        'slowmo':   Text('', position=(-.85, -.05), scale=1.2, color=color.yellow, background=True, parent=camera.ui),
+        'soda':     Text('', position=(-.85, -.15), scale=1.2, color=color.rgb(255,140,140), background=True, parent=camera.ui),
+        'pause':    Text('', origin=(0,0), scale=2, color=color.white, background=True),
+        'gameover': Text('', origin=(0,0), scale=2, color=color.rgb(255,90,90), background=True, y=.08),
+        'restart':  Text('', position=(0,-.12), origin=(0,0), scale=1.2, color=color.white, background=True)
     }
 texts = create_texts()
 
 def create_ground_segment(z_pos):
     for x in range(-AREA_WIDTH, AREA_WIDTH + 1):
         height = get_terrain_height(x, z_pos)
-        if random() < 0.01:
-            texture = WATER_TEXTURE
-            is_water = True
-        else:
-            texture = choice(GROUND_TEXTURES)
-            is_water = False
+        is_water = random() < 0.01
         block = Entity(
             model='cube',
-            color=color.white,
+            color=WATER_COLOR if is_water else color.white,
             scale=(1, height, 1),
             position=(x, height / 2, z_pos),
-            texture=texture,
-            collider='box'
+            texture=WATER_TEXTURE if is_water else choice(GROUND_TEXTURES),
         )
+        # Sin collider: el suelo nunca se consulta por colisión (se usa la altura
+        # del ruido) y 525 colliders encarecían cada `intersects` del jugador.
         block.is_water = is_water
         ground_blocks.append(block)
+        ground_columns.setdefault(x, []).append(block)
 
 for i in range(25):
     create_ground_segment(i)
 
 def recycle_ground_block(e, rz):
-    e.z -= time.dt * speed
+    e.z -= time.dt * speed.value
     if e.z < -5:
         e.z += rz
         new_h = get_terrain_height(e.x, e.z)
         e.scale_y = new_h
         e.y = new_h / 2
-        if random() < 0.01:
-            e.texture = WATER_TEXTURE
-            e.is_water = True
-        else:
-            e.texture = choice(GROUND_TEXTURES)
-            e.is_water = False
-        e.color = color.white
+        e.is_water = random() < 0.01
+        e.texture = WATER_TEXTURE if e.is_water else choice(GROUND_TEXTURES)
+        e.color = WATER_COLOR if e.is_water else color.white
+
+def occupied_cells(z_pos, margin=1.0):
+    """Columnas (x) ya ocupadas cerca de `z_pos`, mirando enemigos, monedas y power-ups."""
+    taken = set()
+    for group in (obstacles, coins, powerups):
+        for entity in group:
+            if abs(entity.z - z_pos) < margin:
+                taken.add(int(round(entity.x)))
+    return taken
 
 def spawn_obstacle(z_pos):
-    xs = set(range(-AREA_WIDTH, AREA_WIDTH + 1))
-    occupied = {int(g.x) for g in coins if abs(g.z - z_pos) < 1}
-    free_x = list(xs - occupied)
+    free_x = [x for x in range(-AREA_WIDTH, AREA_WIDTH + 1) if x not in occupied_cells(z_pos)]
     if not free_x: return
     x_pos = choice(free_x)
     y_pos = get_terrain_height(x_pos, z_pos) + 0.8
     r = random()
     if r < 0.2:
         ob = Entity(
-            model='E2.obj',
+            model='E2.bam',
             color=color.violet,
             scale=0.4,
             position=(x_pos, y_pos, z_pos),
@@ -221,7 +292,7 @@ def spawn_obstacle(z_pos):
         ob.type = 'jumper'
     else:
         is_moving = r < 0.5
-        model_name = 'E1.obj' if is_moving else 'E3.obj'
+        model_name = 'E1.bam' if is_moving else 'E3.bam'
         ob = Entity(
             model=model_name,
             color=MOVING_OBS_COLOR if is_moving else OBSTACLE_COLOR,
@@ -263,17 +334,15 @@ def shoot_fireball():
         fb.direction = direction
         fb.life_timer = 3  # segundos de vida máxima
         fireballs.append(fb)
-    fireball_sound.play()
+    play_sfx(fireball_sound)
 
 def spawn_coin(z_pos):
-    xs = set(range(-AREA_WIDTH, AREA_WIDTH + 1))
-    occupied = {int(o.x) for o in obstacles if abs(o.z - z_pos) < 1}
-    free_x = list(xs - occupied)
+    free_x = [x for x in range(-AREA_WIDTH, AREA_WIDTH + 1) if x not in occupied_cells(z_pos)]
     if not free_x: return
     x_pos = choice(free_x)
     y_pos = get_terrain_height(x_pos, z_pos) + 0.9
     g = Entity(
-        model='coin.obj',
+        model=coin_model,
         color=COIN_COLOR,
         scale=0.04,
         position=(x_pos, y_pos, z_pos),
@@ -283,16 +352,18 @@ def spawn_coin(z_pos):
 
 def spawn_powerup(z_pos):
     pu_type = choice(['magnet', 'shield', 'slowmo', 'soda'])
-    x_pos = choice(range(-AREA_WIDTH, AREA_WIDTH + 1))
+    free_x = [x for x in range(-AREA_WIDTH, AREA_WIDTH + 1) if x not in occupied_cells(z_pos)]
+    if not free_x: return
+    x_pos = choice(free_x)
     y_pos = get_terrain_height(x_pos, z_pos) + 0.8
     if pu_type == 'magnet':
-        pu = Entity(model='magnet.obj', color=MAGNET_COLOR, scale=0.035, position=(x_pos, y_pos, z_pos), collider='mesh')
+        pu = Entity(model=magnet_model, color=MAGNET_COLOR, scale=0.035, position=(x_pos, y_pos, z_pos), collider='mesh')
     elif pu_type == 'shield':
         pu = Entity(model='sphere', color=SHIELD_COLOR, scale=0.8, position=(x_pos, y_pos, z_pos), collider='sphere')
     elif pu_type == 'soda':
-        pu = Entity(model='soda.obj', color=color.red, scale=0.09, position=(x_pos, y_pos, z_pos), collider='box')
+        pu = Entity(model=soda_model, color=color.red, scale=0.09, position=(x_pos, y_pos, z_pos), collider='box')
     else:
-        pu = Entity(model='bannana.obj', color=SLOWMO_COLOR, scale=0.1, position=(x_pos, y_pos, z_pos), collider='mesh')
+        pu = Entity(model='bannana.bam', color=SLOWMO_COLOR, scale=0.1, position=(x_pos, y_pos, z_pos), collider='mesh')
     pu.pu_type = pu_type
     shine = Entity(
         parent=pu,
@@ -317,19 +388,18 @@ def spawn_entities(dt):
         spawn_powerup(25)
 
 def show_collect_effect(pos, color=color.white):
-    for i in range(16):
+    # Sin luces: antes se creaban 16 PointLight por recogida y el rendimiento caía.
+    for i in range(10):
         offset = Vec3(randint(-10,10), randint(-10,10), randint(-10,10)) * 0.05
-        p = Entity(model='sphere', color=color, position=pos, scale=0.25, render_queue=1)
+        p = Entity(model='sphere', color=color, position=pos, scale=0.2, render_queue=1)
         p.animate_position(pos + offset, duration=0.3, curve=curve.out_expo)
         p.animate('color', Color(color.h, color.s, color.v, 0), duration=0.3)
         destroy(p, delay=0.35)
-        light = PointLight(parent=p, color=color, shadows=False)
-        destroy(light, delay=0.35)
 
 def move_entities(dt):
     for b in ground_blocks: recycle_ground_block(b, 25)
     for ob in obstacles[:]:
-        ob.z -= dt * speed
+        ob.z -= dt * speed.value
         if hasattr(ob, 'oscillate_dir'):
             ob.x += ob.oscillate_dir * dt * 2
             if abs(ob.x) >= AREA_WIDTH: ob.oscillate_dir *= -1
@@ -346,18 +416,19 @@ def move_entities(dt):
                 if ob.y <= ground_y:
                     ob.y = ground_y
                     ob.is_jumping = False
-        ob.rotation_y += 90 * dt
+        # Sin giro: la barra de vida es hija del enemigo y giraba con él,
+        # lo que la hacía ilegible.
         if ob.z < -5:
             ob.disable()
             obstacles.remove(ob)
     for g in coins[:]:
-        g.z -= dt * speed
+        g.z -= dt * speed.value
         g.rotation_y += 180 * dt
         if g.z < -5:
             g.disable()
             coins.remove(g)
     for pu in powerups[:]:
-        pu.z -= dt * speed
+        pu.z -= dt * speed.value
         pu.rotation_y += 120 * dt
         if pu.z < -5:
             pu.disable()
@@ -376,7 +447,7 @@ def move_entities(dt):
                     show_collect_effect(ob.position, color=ob.color)
                     # Drop a coin
                     coin_drop = Entity(
-                        model='coin.obj',
+                        model=coin_model,
                         color=COIN_COLOR,
                         scale=0.04,
                         position=(ob.x, ob.y + 0.5, ob.z),
@@ -386,13 +457,13 @@ def move_entities(dt):
                     # Play sound for enemy type
                     if hasattr(ob, 'ob_type'):
                         if ob.ob_type == 'E2':
-                            E2_sound.play()
+                            play_sfx(E2_sound)
                         elif ob.ob_type == 'E3':
-                            E3_sound.play()
+                            play_sfx(E3_sound)
                         else:
-                            E1_sound.play()
+                            play_sfx(E1_sound)
                     else:
-                        E1_sound.play()
+                        play_sfx(E1_sound)
                     ob.hp_bar_bg.disable()
                     ob.hp_bar.disable()
                     ob.disable()
@@ -413,21 +484,20 @@ def handle_collisions():
     for ob in obstacles[:]:
         if player.intersects(ob).hit:
             if invincible or shield_active:
-                crash_sound.play()
+                play_sfx(crash_sound)
                 if shield_active: deactivate_shield()
                 show_collect_effect(ob.position, color=OBSTACLE_COLOR)
                 ob.disable()
                 obstacles.remove(ob)
             else:
-                crash_sound.play()
+                play_sfx(crash_sound)
                 camera.shake(duration=0.3, magnitude=0.3)
-                invoke(game_over, delay=0.5)
-                state = STATE_GAMEOVER
+                end_run()
                 return
 
     for g in coins[:]:
         if player.intersects(g).hit:
-            coin_sound.play()
+            play_sfx(coin_sound)
             show_collect_effect(g.position, COIN_COLOR)
             score += 10
             combo += 1
@@ -482,7 +552,7 @@ def activate_magnet():
     global magnet_active, magnet_timer
     magnet_active = True
     magnet_timer = MAGNET_DURATION
-    magnet_sound.play()
+    play_sfx(magnet_sound)
 
 def deactivate_magnet():
     global magnet_active
@@ -493,7 +563,7 @@ def activate_shield():
     global shield_active, shield_timer
     shield_active = True
     shield_timer = SHIELD_DURATION
-    shield_sound.play()
+    play_sfx(shield_sound)
 
 def deactivate_shield():
     global shield_active
@@ -501,31 +571,30 @@ def deactivate_shield():
     texts['shield'].text = ""
 
 def activate_slowmo():
-    global slowmo_active, slowmo_timer, speed
+    global slowmo_active, slowmo_timer
     slowmo_active = True
     slowmo_timer = SLOWMO_DURATION
-    speed *= 0.5
-    slowmo_sound.play()
+    speed.slowmo = True
+    play_sfx(slowmo_sound)
 
 def deactivate_slowmo():
-    global slowmo_active, speed
+    global slowmo_active
     slowmo_active = False
-    speed *= 2
+    speed.slowmo = False
     texts['slowmo'].text = ""
 
 def activate_soda():
-    global soda_active, soda_timer, speed, original_speed
-    if not soda_active:
-        original_speed = speed
-        speed = original_speed * 1.6
+    global soda_active, soda_timer
     soda_active = True
     soda_timer = SODA_DURATION
-    soda_sound.play()
+    speed.soda = True
+    play_sfx(soda_sound)
 
 def deactivate_soda():
-    global soda_active, speed, original_speed
+    global soda_active
     soda_active = False
-    speed = original_speed
+    speed.soda = False
+    texts['soda'].text = ""
 
 def handle_input():
     global is_jumping, jump_count, space_was_held
@@ -548,12 +617,13 @@ def handle_input():
                 is_jumping = True
                 jump_count += 1
                 jump_sound.play()
+                play_sfx(jump_sound)
         space_was_held = True
     else:
         space_was_held = False
 
 def apply_physics():
-    global is_jumping, jump_count, speed
+    global is_jumping, jump_count, on_water
     target_y = get_terrain_height(player.x, player.z) + 0.5
     player.y += player.y_speed * time.dt
     player.y_speed -= GRAVITY * time.dt
@@ -562,16 +632,14 @@ def apply_physics():
         player.y_speed = 0
         is_jumping = False
         jump_count = 0
-        for block in ground_blocks:
-            if abs(block.x - round(player.x)) < 0.5 and abs(block.z - round(player.z)) < 0.5:
-                if getattr(block, 'is_water', False):
-                    if speed > INITIAL_SPEED * 0.7:
-                        speed *= 0.7
-                        SPLASH_SOUND.play()
-                else:
-                    if speed < INITIAL_SPEED:
-                        speed = INITIAL_SPEED
-                break
+        # Sólo se miran los ~25 bloques de la columna del jugador, no los 525.
+        column = ground_columns.get(int(round(player.x)), ())
+        block = next((b for b in column if abs(b.z - player.z) < 0.6), None)
+        was_on_water = on_water
+        on_water = bool(block is not None and getattr(block, 'is_water', False))
+        speed.water = on_water
+        if on_water and not was_on_water:
+            play_sfx(SPLASH_SOUND)
 
 def update_stage():
     global current_stage, double_jump_enabled
@@ -585,23 +653,30 @@ def update_stage():
         current_stage = stage_idx
     double_jump_enabled = current_stage >= 2
 
+_ui_cache = {}
+
+def set_ui(key, value):
+    """Reescribir un Text cuesta: sólo se hace cuando el valor cambia."""
+    if _ui_cache.get(key) != value:
+        _ui_cache[key] = value
+        texts[key].text = value
+
 def update_ui():
-    texts['score'].text = f"Puntaje: {score}"
-    texts['best'].text = f"Mejor: {best_score}"
-    texts['combo'].text = f"Combo x{combo}" if combo > 1 else ""
-    texts['magnet'].text = f"Imán: {int(magnet_timer)}s" if magnet_active else ""
-    texts['shield'].text = f"Escudo: {int(shield_timer)}s" if shield_active else ""
-    texts['slowmo'].text = f"Lento: {int(slowmo_timer)}s" if slowmo_active else ""
-    texts['soda'] = texts.get('soda') or Text('', position=(-.85, -.25), scale=1.2, color=color.red, background=True, parent=camera.ui)
-    texts['soda'].text = f"Soda: {int(soda_timer)}s" if soda_active else ""
+    set_ui('score', f"Puntaje: {score}")
+    set_ui('best', f"Mejor: {best_score}")
+    set_ui('combo', f"Combo x{combo}" if combo > 1 else "")
+    set_ui('magnet', f"Imán: {int(magnet_timer)}s" if magnet_active else "")
+    set_ui('shield', f"Escudo: {int(shield_timer)}s" if shield_active else "")
+    set_ui('slowmo', f"Lento: {int(slowmo_timer)}s" if slowmo_active else "")
+    set_ui('soda', f"Soda: {int(soda_timer)}s" if soda_active else "")
     update_stage()
 
 def game_loop():
-    global speed, speed_timer
+    global speed_timer
     if state != STATE_PLAYING: return
     speed_timer += time.dt
     if speed_timer >= SPEED_INCREASE_INT:
-        speed += SPEED_INCREMENT
+        speed.time_bonus += SPEED_INCREMENT
         speed_timer = 0
     handle_input()
     apply_physics()
@@ -610,19 +685,38 @@ def game_loop():
     spawn_entities(time.dt)
     update_ui()
 
+def rebuild_terrain():
+    """Recoloca y retexturiza el suelo: el reinicio lo dejaba con alturas viejas."""
+    ground_columns.clear()
+    for i, block in enumerate(ground_blocks):
+        x = (i % (AREA_WIDTH * 2 + 1)) - AREA_WIDTH
+        z = i // (AREA_WIDTH * 2 + 1)
+        height = get_terrain_height(x, z)
+        block.x = x
+        block.z = z
+        block.scale_y = height
+        block.y = height / 2
+        block.is_water = random() < 0.01
+        block.texture = WATER_TEXTURE if block.is_water else choice(GROUND_TEXTURES)
+        block.color = WATER_COLOR if block.is_water else GROUND_COLOR
+        ground_columns.setdefault(x, []).append(block)
+
 def start_game():
     global state, score, speed, speed_timer, combo, combo_timer
     global magnet_active, magnet_timer, shield_active, shield_timer, slowmo_active, slowmo_timer
-    global invincible, invincible_timer
+    global soda_active, soda_timer, invincible, invincible_timer
+    global is_jumping, jump_count, space_was_held, current_stage, double_jump_enabled, on_water
 
-    texts['title'].enabled   = False
-    texts['prompt'].enabled  = False
-    texts['gameover'].text   = ""
-    texts['restart'].text    = ""
+    texts['title'].enabled    = False
+    texts['prompt'].enabled   = False
+    texts['controls'].enabled = False
+    texts['gameover'].text    = ""
+    texts['restart'].text     = ""
+    texts['pause'].enabled    = False
 
     state = STATE_PLAYING
     score = 0
-    speed = INITIAL_SPEED
+    speed = SpeedController(INITIAL_SPEED)
     speed_timer = 0
     combo = 0
     combo_timer = 0
@@ -634,25 +728,58 @@ def start_game():
     shield_timer  = 0
     slowmo_active = False
     slowmo_timer  = 0
+    soda_active   = False
+    soda_timer    = 0
+    is_jumping    = False
+    jump_count    = 0
+    space_was_held = False
+    on_water      = False
+    current_stage = 0
+    double_jump_enabled = False
 
-    for e in obstacles + coins + powerups: e.disable()
-    obstacles.clear(); coins.clear(); powerups.clear()
-
+    player.model = stages[0]['player']['model']
+    player.color = stages[0]['player']['color']
+    player.scale = stages[0]['player']['scale']
     player.position = Vec3(0, get_terrain_height(0, 3) + 0.5, 3)
     player.y_speed = 0
 
-    for i, block in enumerate(ground_blocks):
-        block.x = (i % (AREA_WIDTH*2 + 1)) - AREA_WIDTH
-        block.z = i // (AREA_WIDTH*2 + 1)
-        block.color = GROUND_COLOR
+    for e in obstacles + coins + powerups + fireballs:
+        e.disable()
+    obstacles.clear(); coins.clear(); powerups.clear(); fireballs.clear()
 
-def game_over():
+    rebuild_terrain()
+    play_stage_music(0)
+    _ui_cache.clear()
+
+def end_run():
     global state, best_score
+    if state == STATE_GAMEOVER:
+        return
     state = STATE_GAMEOVER
+    stop_music()
     texts['gameover'].text = "¡Game Over!"
-    texts['restart'].text  = "Presiona R para reiniciar"
-    gameover_sound.play()
+    texts['restart'].text  = "Presiona R para reiniciar  ·  ESC para salir"
+    play_sfx(gameover_sound)
     if score > best_score: best_score = score
+
+def pause_game():
+    global state
+    state = STATE_PAUSED
+    texts['pause'].text = "PAUSA\nESC para continuar"
+    texts['pause'].enabled = True
+
+def resume_game():
+    global state
+    state = STATE_PLAYING
+    texts['pause'].enabled = False
+
+def toggle_mute():
+    global muted
+    muted = not muted
+    if muted:
+        stop_music()
+    else:
+        play_stage_music(current_stage)
 
 def update_camera():
     cam_offset = Vec3(0, 7, -18)
@@ -665,12 +792,33 @@ def update_camera():
     camera.look_at(player.position + Vec3(0, 2, 6))
     wall_bg.x = player.x
 
+def input(key):
+    if key == 'escape':
+        if state == STATE_PLAYING:
+            pause_game()
+        elif state == STATE_PAUSED:
+            resume_game()
+        else:
+            application.quit()
+    elif key == 'm':
+        toggle_mute()
+
 def update():
     if state == STATE_MENU:
-        if held_keys['enter']: start_game()
+        if boot.AUTOSTART:
+            start_game()
+        elif held_keys['enter']:
+            start_game()
         return
-    if state == STATE_PLAYING: game_loop()
-    if state == STATE_GAMEOVER and held_keys['r']: start_game()
+    if state != STATE_PLAYING:
+        if state == STATE_GAMEOVER and held_keys['r']:
+            start_game()
+        return
+    game_loop()
     update_camera()
 
-app.run()
+
+
+
+if __name__ == '__main__':
+    app.run()

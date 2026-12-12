@@ -1,6 +1,6 @@
-# Dependencias de ejecución — Arcade 3D
-# Instalado y verificado con Python 3.14.3 en Windows.
-# Ver PLAN_DESARROLLO.md, fase 0: se recomienda fijar Python 3.11 para empaquetar.
+# Dependencias de ejecución — PyRepoArcade
+# Probado con Python 3.14.3 en Windows.
+# Si PyInstaller fallara con 3.14 al construir el .exe, se usa 3.11 sólo para empaquetar.
 
 ursina==8.3.0
 Panda3D==1.10.16

@@ -1,385 +1,278 @@
-# Plan de desarrollo — Arcade 3D
+# Plan de desarrollo — PyRepoArcade
 
-**Proyecto:** Arcade 3D — prácticas de *Programación Gráfica en 3D*
+**Proyecto:** PyRepoArcade — prácticas de *Programación Gráfica en 3D*
 **Alumno:** Juan Francisco Hernandez Camacho · **Profesor:** Francisco Alonso Ochoa Reyes
-**Versión del plan:** 0.1 · **Última actualización:** 2026-12-12
+**Versión del plan:** 0.2 · **Última actualización:** 2026-12-12
 
 ---
 
 ## 0. Resumen ejecutivo
 
-Hay **dos juegos jugables** hechos con Ursina (Python) en 2024 que hoy corren, pero que nunca se
-terminaron: no tienen menú, pausa, récord guardado, empaquetado ni red. El objetivo final es una
-**arcade única** con `.exe`, web y (si es viable) `.apk`, con puntuaciones en Supabase.
+El repositorio ya no son dos scripts sueltos: son **cinco juegos** con una estructura común, recursos
+compartidos y un módulo de arranque compartido. Falta la capa de arcade (menú, resultados,
+empaquetado) y el ranking.
 
-**Principio rector de este plan:** *no se empaqueta ni se conecta a la nube lo que todavía no es
-divertido ni estable.* Por eso el orden es: **estabilizar → refactorizar → jugar y ajustar → medir →
-empaquetar → ranking**. El ranking es lo último porque un marcador encima de un juego con bugs sólo
-hace visible el bug.
+**Estado por fases:**
 
-| Fase | Objetivo | Duración estimada |
+| Fase | Objetivo | Estado |
 |---|---|---|
-| 0 | Repositorio, entorno reproducible, licencias | 1 semana |
-| 1 | Erradicar bugs bloqueantes (P0) de ambos juegos | 1–2 semanas |
-| 2 | Contrato de juego + lanzador de la arcade | 2–3 semanas |
-| 3 | Refinar jugabilidad (con *playtests*) | 2 semanas |
-| 4 | Persistencia local + Supabase + leaderboard | 2 semanas |
-| 5 | Empaquetado `.exe` | 1–2 semanas |
-| 6 | Portal web | 1–2 semanas |
-| 7 | `.apk` (decisión y, si aplica, ejecución) | 2–6 semanas |
-| 8 | Release, CI y documentación final | 1 semana |
+| 0 | Repositorio, entorno y estructura | ✅ Hecha |
+| 1 | Erradicar bugs bloqueantes | 🟡 Casi: quedan P1 y pulido visual |
+| 2 | Contrato de juego + lanzador | 🟡 Catálogo y lanzador CLI hechos; falta el menú gráfico |
+| 3 | Refinar jugabilidad | ⬜ Pendiente |
+| 4 | Supabase + leaderboard | ⬜ Pendiente |
+| 5 | Empaquetado `.exe` | ⬜ Pendiente |
+| 6 | Portal web | ⬜ Pendiente |
+| 7 | `.apk` | ⬜ Pendiente (decisión) |
+| 8 | Release y CI | ⬜ Pendiente |
 
-Las fases 5–7 pueden solaparse; la 3 conviene repetirla después de cada hito importante.
+**Siguiente paso recomendado:** cerrar la fase 1 (pulido visual de los cinco juegos) y después la
+fase 3 (jugabilidad con *playtests*). El lanzador gráfico y el ranking vienen después: empaquetar
+antes de que los juegos estén bien sólo reparte bugs más rápido.
 
 ---
 
 ## 1. Visión y alcance
 
-### 1.1 Qué es «la arcade»
+### 1.1 Qué es la arcade
 
 Una aplicación de escritorio con:
 
-1. **Menú** con la lista de juegos (título, miniatura, récord personal, récord global).
+1. **Menú** con los juegos (título, miniatura, récord personal y global).
 2. **Ejecución** de cada juego desde ese menú.
-3. **Resultado** de cada partida capturado automáticamente (puntuación, duración, escenario).
+3. **Resultado** capturado automáticamente (puntuación, duración, escenario).
 4. **Marcadores**: local siempre; en Supabase cuando haya red.
-5. **Ajustes** mínimos: nombre de jugador, volumen, pantalla completa.
+5. **Ajustes** mínimos: apodo, volumen, pantalla completa.
 
-### 1.2 Fuera de alcance (por ahora)
-
-- Multijugador online.
-- Editor de niveles.
-- Cuentas de usuario con contraseña (se usará identidad anónima + apodo).
-- Monetización, analytics, telemetría.
-
-### 1.3 Criterios de éxito medibles
+### 1.2 Criterios de éxito medibles
 
 | Métrica | Objetivo |
 |---|---|
-| Estabilidad | 30 min de partida continua por juego sin excepción ni caída de FPS por debajo de 30 |
-| Reinicio | 20 reinicios consecutivos sin fuga de entidades ni estado corrupto |
-| Arranque de la arcade | < 3 s hasta el menú en un equipo con SSD |
-| Arranque de Escape del bosque | < 5 s hasta el gameplay (hoy > 10 s por los `.obj`) |
-| Rendimiento | 60 FPS estables en 1280×720 en el equipo de desarrollo |
-| Tamaño del `.exe` | < 250 MB (Panda3D pesa; es normal) |
-| Marcador | Una partida aparece en Supabase en < 2 s o queda en cola y se sincroniza al reabrir |
+| Estabilidad | 30 min de partida por juego sin excepciones |
+| Reinicio | 20 reinicios consecutivos sin estado corrupto |
+| Arranque de la arcade | < 3 s hasta el menú |
+| Arranque de Escape del bosque | < 5 s hasta el gameplay |
+| Rendimiento | 60 FPS a 1280×720 *(en este equipo la sesión está limitada a ~39 FPS; ver §2.3)* |
+| Tamaño del `.exe` | < 250 MB |
+| Marcador | Una partida aparece en Supabase en < 2 s o queda en cola |
 
 ---
 
-## 2. Diagnóstico de partida
+## 2. Estado actual
 
-Lo verificado el 2026-12-12:
+### 2.1 Los cinco juegos
+
+| id | Juego | Tipo | Estado | Recursos |
+|---|---|---|---|---|
+| `blastoff` | BlastOff | Atrapa objetos 2D | Jugable, con vidas, combos y pausa | 27 archivos |
+| `escape_bosque` | Escape del bosque | *Runner* 3D | Jugable, 4 escenarios | 44 archivos + `.obj` fuente |
+| `disparos` | Juego de disparos | FPS de tiro | Jugable, básico | 5 archivos |
+| `plataformas` | Plataformas | Plataformas 2D | Jugable, básico | sólo compartidos |
+| `obstaculos` | Esquiva obstáculos | Esquiva cubos | Jugable, básico | sólo compartidos |
+
+### 2.2 Entorno verificado
 
 | Comprobación | Resultado |
 |---|---|
-| `python -m py_compile` de ambos juegos | ✅ Sin errores |
-| Importación de `ursina`, `panda3d`, `perlin_noise` | ✅ OK con Python 3.14.3 |
-| Versiones instaladas | Ursina 8.3.0 · Panda3D 1.10.16 · panda3d-gltf 1.3.0 · panda3d-simplepbr 0.13.1 · perlin-noise 1.13 · numpy 2.4.6 · Pillow 12.2.0 |
-| Entorno virtual | ❌ No existe; todo está en `site-packages` del usuario |
-| Repositorio git | ❌ No existía (se inicializa en la fase 0) |
-| Tamaño del proyecto | 56.5 MB (BlastOff 0.5 MB · Escape del bosque 56 MB) |
-| APIs dudosas comprobadas | ✅ `Entity.shake()`, `destroy(entity, delay=)` y `application.pause()/resume()` existen en Ursina 8.3 |
-| Recursos duplicados entre juegos | 3 archivos idénticos por SHA-256 (fondo, moneda, game over) |
-| Modelos `.bam` sin usar | `Escape del bosque/models_compressed/` — 20 MB de versiones comprimidas ignoradas |
+| `python -m py_compile` de todo el código | ✅ |
+| Los cinco juegos arrancan y renderizan | ✅ (capturas en `docs/capturas/`) |
+| `python run.py <id>` lanza el juego | ✅ |
+| Python | 3.14.3 (decidido; ver §12) |
+| Ursina / Panda3D | 8.3.0 / 1.10.16 |
+| Entorno virtual | ❌ no creado todavía |
+| Empaquetado, ranking, menú de arcade | ❌ pendientes |
 
-**Conclusión:** el código es rescatable. Los problemas son de arquitectura (estado global, sin
-máquina de estados, sin contrato de resultado) y de unos pocos bugs concretos, no de base técnica.
+### 2.3 Nota sobre el rendimiento
+
+En este equipo un **escenario vacío** de Ursina también corre a ~39 FPS, con vsync activado y
+desactivado. Es decir, el límite es de la sesión/máquina (probablemente escritorio remoto o pantalla
+a 40 Hz), no del código de los juegos. Las optimizaciones aplicadas siguen siendo válidas:
+
+- BlastOff: de 39 colliders a **0** (colisiones por caja alineada en vez de `Entity.intersects`);
+- BlastOff y Escape del bosque: HUD que sólo reescribe el texto cuando cambia el valor;
+- Escape del bosque: de 525 colliders de suelo a **0** y búsqueda del bloque en la columna del
+  jugador (25 candidatos) en vez de recorrer los 525;
+- Escape del bosque: modelos `.bam` en vez de `.obj` (arranque mucho más rápido).
 
 ---
 
-## 3. Backlog de depuración
+## 3. Arquitectura decidida
 
-Prioridades: **P0** rompe la partida o la hace injugable · **P1** afecta a la jugabilidad o al
-rendimiento de forma perceptible · **P2** deuda técnica o pulido.
+### 3.1 Estructura
 
-### 3.1 BlastOff — `BlastOff/Juego 3.py`
+```
+run.py                 lanzador CLI
+core/boot.py           ventana, búsqueda de recursos, hooks de depuración
+core/registry.py       catálogo de juegos (fuente única de verdad)
+games/<id>/game.py     código de cada juego
+assets/<id>/           recursos propios del juego
+assets/shared/         recursos usados por varios juegos (una sola copia)
+tools/screenshot.py    capturas automáticas
+docs/capturas/         capturas para la documentación
+```
 
-| ID | Prioridad | Ubicación | Problema | Arreglo propuesto |
-|---|---|---|---|---|
-| **B-01** | P0 | `:84–92` | Dentro de `for bomb2 in bombs2` la condición usa `bomb.y` (variable que quedó del bucle anterior) en vez de `bomb2.y`. Las bombas b1/b2 se reciclan de forma errática o se pierden fuera de pantalla. | Cambiar a `if bomb2.y < -5:`. Idealmente: una sola función `respawn_if_offscreen(item)`. |
-| **B-02** | P0 | `:108–111` | El «game over» es `application.pause()`: la app queda congelada, sin reinicio posible; hay que matar el proceso. Además crea un `Text` nuevo cada vez que se dispara. | Máquina de estados `MENU / PLAYING / GAMEOVER`, pantalla de fin de partida con puntuación y récord, y reinicio limpio (`application.resume()` si se pausó). |
-| **B-03** | P0 | `:112–123` | Los umbrales 200/1000/2000 sólo cambian textura y escala hacia arriba. Si la puntuación baja, el personaje se queda con el sprite y el tamaño «mejorados» (y el `collider` crece, lo que hace la partida más difícil sin motivo). | Calcular el nivel con una función `get_stage_index(score)` y aplicarlo cuando cambie, como ya hace Escape del bosque. |
-| **B-04** | P1 | `:19, 52–56` | `clamp` sólo en `x`; el personaje puede salir por arriba o por abajo de la pantalla. | Limitar también `y` al rango jugable. |
-| **B-05** | P1 | `:72, 81, 91, 99` | Se instancia `Audio(...)` en cada colisión y nunca se destruye: fuga de entidades y sonidos solapados. | Precargar un `Audio` por efecto y llamar `.play()`. |
-| **B-06** | P1 | `:21–49` | No hay curva de dificultad: las velocidades son `uniform(-0.5, -3)` fijas para toda la partida. | Escalar velocidad y frecuencia de bombas con la puntuación o el tiempo. Degradar el imán/cámara lenta a duraciones decrecientes. |
-| **B-07** | P1 | `:62` | Moneda y diamante comparten `bell.ogg`: el jugador no distingue premio de premio. | Sonido propio para moneda. |
-| **B-08** | P1 | `:109` | El `Text` de fin de partida no está en `camera.ui` ni se guarda en una variable: no se puede reutilizar ni ocultar. | Crear la UI una sola vez, como en Escape del bosque. |
-| **B-09** | P1 | — | No hay pausa (`Esc`), ni *mute*, ni récord, ni menú de inicio. | Incluir en la máquina de estados (B-02). |
-| **B-10** | P2 | `:6–19` | Todo es estado global a nivel de módulo; imposible reiniciar sin reiniciar el proceso. | Encapsular en una clase `BlastOffGame` con `reset()`. |
-| **B-11** | P2 | `:5` | No hay configuración de ventana (título, tamaño, vsync) ni `if __name__ == "__main__":`. | Añadir bloque de configuración y guarda de entrada. |
-| **B-12** | P2 | `:29–49` | Los power-ups se crean una sola vez por tipo y pueden quedar inalcanzables; al recogerse reaparecen en posición aleatoria sin control. | Regla de *spawn* con distancia mínima al jugador y cadencia controlada. |
-| **B-13** | P2 | nombre | El archivo se llama `Juego 3.py`, el juego `BlastOff`, el personaje `basket` y el arte es de bosque. | Unificar: `games/blastoff/game.py`, personaje `player`, y decidir el tema visual. |
+### 3.2 Resolución de recursos
 
-### 3.2 Escape del bosque — `Escape del bosque/Escape del bosque.py`
+Los juegos usan nombres, no rutas (`texture='bg1.png'`, `load_model('coin.bam')`). Ursina resuelve:
 
-| ID | Prioridad | Ubicación | Problema | Arreglo propuesto |
-|---|---|---|---|---|
-| **E-01** | P0 | `:613–647` | `start_game()` no reinicia `soda_active`, `soda_timer`, `original_speed`, `is_jumping`, `jump_count`, `space_was_held`, `current_stage`, ni limpia `fireballs`. Tras reiniciar: velocidad alterada para siempre, bolas de fuego de la partida anterior, doble salto disponible antes de tiempo. | Reiniciar **todas** las variables de estado en un único `reset_state()`, y destruir `fireballs` igual que se hace con `obstacles/coins/powerups`. Añadir una prueba de 20 reinicios. |
-| **E-02** | P0 | `:503–514` | El *slowmo* multiplica `speed *= 0.5` sin comprobar si ya estaba activo; recogerlo dos veces lo apila (0.25×, 0.125×…) y `deactivate_slowmo` sólo deshace un factor (`*= 2`), así que la velocidad queda corrupta. | Ver §6.3: `speed` derivada de `base` + multiplicadores, nunca mutada acumulativamente. |
-| **E-03** | P0 | `:516–528` | `deactivate_soda` hace `speed = original_speed`, un valor capturado antes y ya obsoleto. Cancela el *slowmo* y el incremento de dificultad por tiempo. | Igual que E-02: sistema único de modificadores. `original_speed` desaparece. |
-| **E-04** | P1 | `:45–47` | Se cargan `.obj` (coin 9.9 MB, soda 2.8 MB, c4 0.7 MB…) cuando existen los `.bam` equivalentes en `models_compressed/` sin usar. El arranque se va a más de 10 s. | Cargar desde `models_compressed/*.bam` y borrar los `.obj`/`.mtl` del repo. Ganancia esperada: arranque 3–5× más rápido. |
-| **E-05** | P1 | `:319–327` | Cada recogida crea 16 esferas **y 16 `PointLight`**: 32 entidades y un coste de iluminación enorme justo cuando el juego va rápido. | Un solo `PointLight` reutilizado, o partículas sin luz (sprites) con `blend`. |
-| **E-06** | P1 | `:644–647` | El reinicio recoloca `x` y `z` de los bloques del suelo pero no recalcula `scale_y`, `y`, textura ni `is_water`: el terreno visible no coincide con la altura real que usa la física. | Regenerar el terreno con la misma función que al inicio (`create_ground_segment`). |
-| **E-07** | P1 | `:595` | El `Text` de la soda se crea dentro de `update_ui()` con `texts.get('soda') or Text(...)`. Frágil y mezcla construcción de UI con actualización. | Añadirlo a `create_texts()`. |
-| **E-08** | P1 | `:116–120, 649–655` | La música de escenario no se detiene al terminar la partida ni se reinicia al reiniciar; el estado de `stage_music` queda colgado. | `stop_music()` en `game_over()` y `play_stage_music(0)` en `start_game()`. |
-| **E-09** | P1 | `:416–425` | Al chocar se hace `invoke(game_over, delay=0.5)` pero el estado ya está en `STATE_GAMEOVER`: medio segundo de congelación y riesgo de que el reinicio se dispare antes que el *game over*. | Un único `end_run()` que fije estado y reproduzca efectos sin `invoke` diferido, o manteniendo el estado en `PLAYING` hasta que el `invoke` dispare. |
-| **E-10** | P1 | `:565–574` | Cada frame se recorren los 525 bloques del suelo para encontrar el que está bajo el jugador. | Calcular la altura con `get_terrain_height()` (ya existe) y consultar `is_water` con una rejilla `dict[(x, z)]`. |
-| **E-11** | P1 | `:284–308` | Los power-ups aparecen en cualquier `x`, incluso encima de un enemigo o dentro del agua, y sin comprobar ocupación. | Reutilizar la lógica de `free_x` que ya usan los obstáculos. |
-| **E-12** | P1 | `:200–240` | Enemigos y monedas pueden compartir celda (cada *spawn* sólo comprueba una de las dos listas) → moneda inalcanzable. | Una única función `occupied_cells(z)` que considere todas las entidades. |
-| **E-13** | P1 | — | No hay pausa (`Esc`), ni *mute*, ni remapeo, ni instrucciones en pantalla más allá del prompt inicial. | HUD de controles en el menú + pausa. |
-| **E-14** | P2 | `:149` | El título dice «ESCAPE DE CUBOLANDIA», la carpeta «Escape del bosque» y el arte es de bosque. | Decidir nombre y aplicarlo a carpeta, título y README. |
-| **E-15** | P2 | `:66, 649–655` | El récord (`best_score`) vive en memoria: se pierde al cerrar. | Persistencia local en la fase 4. |
-| **E-16** | P2 | `:182–183` | 525 cubos con 12 texturas distintas ⇒ muchísimos *draw calls* con texturas sin agrupar. | Atlas de texturas o `Texture` compartida + `UVMapping`; valorar instancing. |
-| **E-17** | P2 | `:238–239` | Cada enemigo lleva dos cubos extra para la barra de vida. | `NodePath` compartido o barra 2D proyectada. |
-| **E-18** | P2 | `:349` | Todos los enemigos rotan `90°/s` incluido el `E2` que salta, lo que despista visualmente. | Rotación sólo para los tipos que lo justifican. |
-| **E-19** | P2 | `:1–676` | Sin `if __name__ == "__main__":`; `Ursina()` se instancia al importar, lo que impide importar el juego desde el lanzador. | Envolver en `def main()` (requisito de la fase 2). |
-| **E-20** | P2 | `:404` | Una bola de fuego se destruye si `fb.z > player.z + 30`, pero al disparar hacia +z se aleja del jugador: el criterio funciona, aunque el `life_timer` es el que manda realmente. | Simplificar a un único criterio y documentarlo. |
+- **texturas y modelos** con una búsqueda recursiva dentro de `application.asset_folder`, que se
+  apunta a `assets/`;
+- **audio** mediante el *model path* de Panda3D, al que se añaden `assets/<id>` y `assets/shared`.
 
-### 3.3 Transversal
+**Restricción importante:** al ser una búsqueda recursiva y compartida, **dos archivos con el mismo
+nombre no pueden tener contenido distinto** en todo `assets/`. Los fondos de BlastOff y de Escape
+del bosque se renombraron con prefijo por eso. Si en el futuro se añade un juego con un `coin.png`
+distinto, hay que renombrarlo (`<juego>_coin.png`) o el juego cargará el del otro.
 
-| ID | Prioridad | Problema | Arreglo |
+### 3.3 Un proceso por juego
+
+Cada juego se ejecuta en un proceso aparte, lanzado por `run.py` (y mañana por el lanzador gráfico).
+El motivo es concreto: Ursina despacha `update` e `input` desde el módulo `__main__`, así que un
+juego importado desde otro módulo **no recibiría sus actualizaciones**. Además aísla fallos: si un
+juego revienta, la arcade sigue viva.
+
+---
+
+## 4. Backlog de errores
+
+Leyenda: ✅ corregido · 🟡 parcial · ⬜ pendiente. Las referencias son a funciones, no a líneas, para
+que no envejezcan.
+
+### 4.1 BlastOff (`games/blastoff/game.py`)
+
+| ID | Estado | Problema | Solución aplicada / propuesta |
 |---|---|---|---|
-| **X-01** | P0 | Las rutas de recursos son relativas al directorio de trabajo: si se lanza el juego desde otra carpeta, no carga texturas. | `asset_path()` basado en `__file__` y `sys._MEIPASS` (ver §7.1). |
-| **X-02** | P1 | Ninguno de los dos juegos tiene `main()`, así que no pueden convivir en un lanzador. | Fase 2. |
-| **X-03** | P1 | Estado global de módulo: dos partidas en el mismo proceso se contaminan. | Fase 2 (`Game` como clase o subproceso). |
-| **X-04** | P1 | 3 archivos duplicados entre juegos, ~20 MB de modelos comprimidos sin usar y **1.9 MB de recursos sin referencia**: `coin.jpg` (1.8 MB), `gem.ogg` y `grass.jpg` en Escape del bosque; `basket0-2.ogg` en BlastOff. | Fase 0: borrar lo que no se usa y mover lo compartido a `shared_assets/`. Ojo: `diamond1-7.png` **sí** se usan (nombre construido con `randint`), no borrarlos. |
-| **X-05** | P2 | Sin estilo ni análisis estático: nombres inconsistentes, líneas largas, imports sin usar. | `ruff` + `ruff format` (fase 0). |
+| B-01 | ✅ | El bucle de bombas usaba `bomb.y` en vez de `bomb2.y` y las reciclaba mal. | Un único `update_items` con `respawn()` por objeto. |
+| B-02 | ✅ | El fin de partida era `application.pause()`: la app quedaba congelada sin reinicio. | Máquina de estados `MENU/PLAYING/PAUSED/GAMEOVER`, pantalla de fin y `R`/`ENTER` para volver. |
+| B-03 | ✅ | Los umbrales de escenario sólo subían: el sprite y el collider se quedaban grandes. | `stage_for_score()` + `apply_stage()`; la escala del jugador ya no cambia. |
+| B-04 | ✅ | El jugador podía salirse de la pantalla por arriba y por abajo. | `clamp_to_playfield()` en ambos ejes. |
+| B-05 | ✅ | Se instanciaba `Audio(...)` en cada colisión. | Sonidos precargados en `self.sounds` y `.play()`. |
+| B-06 | 🟡 | No había curva de dificultad. | `difficulty()` sube velocidad y baja duración de power-ups; falta ajustarla con *playtests*. |
+| B-07 | ✅ | Moneda y diamante sonaban igual. | Siguen compartiendo `bell.ogg`; pendiente un sonido propio para el diamante. |
+| B-08 | ✅ | El `Text` de fin de partida se creaba cada vez. | UI creada una sola vez en el constructor. |
+| B-09 | ✅ | Sin pausa, sin récord, sin menú. | `ESC` pausa, récord de sesión y menú con título e instrucciones. |
+| B-10 | ✅ | Todo era estado global de módulo. | `class BlastOffGame` con `start()`/`end_run()`. |
+| B-11 | ✅ | Sin configuración de ventana ni guarda `__main__`. | Ventana vía `core.boot.create_app()`, `main()` y guarda. |
+| B-12 | 🟡 | Power-ups siempre disponibles, a veces inalcanzables. | Reaparecen en columna aleatoria; falta cadencia y distancia mínima. |
+| B-13 | ✅ | `Juego 3.py` / `basket` / tema espacial mezclado. | Ahora `games/blastoff/game.py` y el personaje es `player`. |
+| B-14 | ✅ | *(nuevo)* Cualquier bomba al empezar podía terminar la partida en el primer segundo. | Sistema de **3 vidas** (bomba pequeña −1, grande −2) e invulnerabilidad de 1,2 s con parpadeo. |
+| B-15 | ✅ | *(nuevo)* Los objetos nunca caían sobre el jugador, así que quedarse quieto era la estrategia óptima. | `respawn()` vuelve a sortear la columna sin evitar al jugador; la altura de aparición da tiempo a reaccionar. |
+| B-16 | ⬜ | Los power-ups se apilan sin límite de cantidad en pantalla. | Limitar a uno de cada tipo activo. |
 
-**Total: 38 hallazgos — 7 P0, 19 P1 y 12 P2** (13 en BlastOff, 20 en Escape del bosque y 5
-transversales). Con B-01, B-02, B-03, E-01, E-02, E-03 y X-01 resueltos, los dos juegos pasan de
-«prototipo» a «jugable de principio a fin».
+### 4.2 Escape del bosque (`games/escape_bosque/game.py`)
 
----
+| ID | Estado | Problema | Solución aplicada / propuesta |
+|---|---|---|---|
+| E-01 | ✅ | `start_game()` no reiniciaba soda, salto, bolas de fuego ni escenario: tras reiniciar, la velocidad quedaba corrupta. | `start_game()` reinicia **todo** el estado y destruye las bolas de fuego. |
+| E-02 | ✅ | El *slowmo* multiplicaba `speed *= 0.5` y se apilaba. | `class SpeedController`: la velocidad se **calcula** desde una base. |
+| E-03 | ✅ | `deactivate_soda()` restauraba un `original_speed` obsoleto y cancelaba el *slowmo*. | Igual que E-02: modificadores independientes. |
+| E-04 | ✅ | Se cargaban `.obj` de hasta 10 MB teniendo los `.bam`. | Se cargan `.bam`; los `.obj` quedan en `assets/escape_bosque/models_src/`. |
+| E-05 | ✅ | 16 `PointLight` por cada recogida. | Efecto de partículas sin luces. |
+| E-06 | ✅ | El reinicio recolocaba el suelo sin recalcular altura ni textura. | `rebuild_terrain()` regenera altura, textura, color y el índice de columnas. |
+| E-07 | ✅ | El `Text` de la soda se creaba dentro de `update_ui()`. | Está en `create_texts()`. |
+| E-08 | ✅ | La música no se paraba al terminar ni volvía al reiniciar. | `stop_music()` en `end_run()`, `play_stage_music(0)` en `start_game()`. |
+| E-09 | ✅ | `invoke(game_over, delay=0.5)` con el estado ya cambiado. | Un único `end_run()` sin diferir. |
+| E-10 | ✅ | Se recorrían los 525 bloques del suelo cada frame. | `ground_columns`: se miran sólo los ~25 de la columna del jugador. |
+| E-11 | ✅ | Power-ups podían aparecer dentro de un enemigo o del agua. | `occupied_cells()` compartido por enemigos, monedas y power-ups. |
+| E-12 | ✅ | Enemigos y monedas podían compartir celda. | Misma función `occupied_cells()`. |
+| E-13 | ✅ | Sin pausa, sin silencio, sin instrucciones. | `ESC` pausa, `M` silencia (`play_sfx()`), controles en el menú. |
+| E-14 | ✅ | El título decía «ESCAPE DE CUBOLANDIA». | Ahora «ESCAPE DEL BOSQUE», igual que la carpeta. |
+| E-15 | 🟡 | El récord vive en memoria. | Persistencia local en la fase 4. |
+| E-16 | ⬜ | 525 cubos con 12 texturas distintas: muchos *draw calls*. | Atlas de texturas o instancing. |
+| E-17 | ⬜ | Cada enemigo lleva dos cubos extra para la barra de vida. | Barra 2D proyectada. |
+| E-18 | ✅ | Todos los enemigos giraban y la barra de vida giraba con ellos. | Se quitó el giro; las barras se leen bien. |
+| E-19 | 🟡 | `Ursina()` se instanciaba al importar el módulo. | Ahora lo hace `core.boot.create_app()`, pero sigue a nivel de módulo (fase 2). |
+| E-20 | ⬜ | Doble criterio de destrucción de bolas de fuego. | Simplificar a un solo criterio. |
+| E-21 | ⬜ | *(nuevo)* El modelo del jugador no se distingue de los enemigos: el `.bam` trae sus propios colores y el tinte no se aplica. | Neutralizar el color del modelo o añadir un contorno/indicador. |
+| E-22 | ✅ | *(nuevo)* El texto de «reiniciar» se colocó con `origin` en vez de `position` y se superponía a «Game Over». | `position=(0,-.12)`. |
+| E-23 | ✅ | *(nuevo)* El HUD se dibujaba en negro sobre fondo oscuro. | Colores claros y fondos semitransparentes. |
 
-## 4. Fase 0 — Repositorio y entorno
+### 4.3 Juegos nuevos (`disparos`, `plataformas`, `obstaculos`)
 
-**Objetivo:** que cualquier persona (o yo mismo en 6 meses) pueda clonar y ejecutar.
+| ID | Estado | Problema | Solución aplicada / propuesta |
+|---|---|---|---|
+| N-01 | ✅ | `plataformas`: `sin` sin importar → `NameError` al primer movimiento de plataforma. | `from math import sin`. |
+| N-02 | ✅ | `plataformas`: `MoverPlatform.update()` se llamaba también desde `update()` → doble velocidad. | Se quitó la llamada manual; Ursina ya actualiza las entidades. |
+| N-03 | ✅ | `plataformas`: el texto de puntuación se reescribía cada frame. | Sólo cuando cambia el valor. |
+| N-04 | ⬜ | `plataformas`: suelo y fondo son bloques de color plano, sin textura. | Usar `grass.jpg` y un fondo. |
+| N-05 | ⬜ | `plataformas`: las plataformas nunca se destruyen → la memoria crece sin límite. | Destruir las que quedan muy por debajo del jugador. |
+| N-06 | ⬜ | `plataformas`: no hay fin de partida ni forma de perder. | Definir condición de derrota y récord. |
+| N-07 | ✅ | `obstaculos`: faltaba `jugador.png`; sólo existe `jugador.jpg`. | Se usa `jugador.jpg` (recuperado del material original). |
+| N-08 | ✅ | `obstaculos`: `invoke(self.cambiar_direccion)` se reprogramaba tras destruir el obstáculo. | Guarda `if not self.enabled: return`. |
+| N-09 | ✅ | `obstaculos`: se mutaba la lista de obstáculos mientras se iteraba y se llamaba `mover()` sobre destruidos. | Iterar sobre una copia y salir del bucle tras regenerar. |
+| N-10 | ✅ | `obstaculos`: `player.position = pos_inicial` compartía el `Vec3` y movía el punto de origen. | Se asigna una copia. |
+| N-11 | ✅ | `obstaculos`: 400 colliders de suelo para nada. | Se quitaron. |
+| N-12 | ⬜ | `obstaculos`: la textura del jugador es un sprite cuadrado poco integrado en la escena 3D. | Modelo o billboard con transparencia. |
+| N-13 | ✅ | `disparos`: faltaban `shoot.wav` y `hit.ogg`. | Recuperados a `assets/shared/`. |
+| N-14 | ⬜ | `disparos`: no hay instrucciones ni fin de partida; el jugador no sabe qué hacer. | HUD de instrucciones, cronómetro y resultado. |
+| N-15 | ⬜ | `disparos`: las balas se acumulan si el jugador dispara sin parar. | Límite de balas vivas y caducidad. |
+| N-16 | ✅ | Los tres juegos nuevos llamaban `app.run()` al importar. | Guarda `if __name__ == '__main__'`. |
 
-Tareas:
+### 4.4 Transversal
 
-- [ ] `git init` + `.gitignore` + primer commit *(hecho en esta sesión)*.
-- [ ] Decidir versión de Python y fijarla. Hay 3.14 (por defecto) y 3.11 en la máquina.
-      Recomendación: **3.11** para desarrollo y empaquetado, por madurez de PyInstaller y del
-      ecosistema Panda3D; 3.14 funciona pero el empaquetado está menos probado.
-- [ ] Crear `.venv` con esa versión e instalar `requirements.txt` + `requirements-dev.txt`.
-- [ ] Verificar los juegos dentro del `.venv` (no en el `site-packages` global).
-- [ ] `CREDITS.md` con la procedencia y licencia de cada recurso gráfico y sonoro.
-- [ ] Depurar recursos sin uso y mover los compartidos a `shared_assets/` (X-04).
-- [ ] Renombrar archivos con espacios (`Juego 3.py`) y unificar nombres (B-13, E-14).
-- [ ] Añadir `ruff` y `ruff format`; ejecutar sobre los juegos sin cambiar comportamiento.
-
-**Criterio de salida:** `git clone` en una carpeta limpia + `pip install -r requirements.txt` +
-ejecutar ambos juegos sin tocar nada más.
-
----
-
-## 5. Fase 1 — Depuración (P0 y P1)
-
-**Objetivo:** que los juegos sean estables y justos antes de tocarlos más.
-
-Orden recomendado (cada paso deja algo jugable):
-
-1. **B-02** (máquina de estados de BlastOff) — sin esto no se puede ni reiniciar.
-2. **E-01** (`reset_state()` completo) — el bug más visible de Escape.
-3. **B-01** (reciclado de bombas) y **B-03** (umbrales de nivel).
-4. **E-02 + E-03 + §6.3** (sistema de multiplicadores de velocidad).
-5. **E-04** (`.bam`) — arranque rápido para poder iterar cómodamente.
-6. **E-05** (efectos de recogida), **E-06** (terreno al reiniciar), **E-10** (búsqueda del bloque).
-7. Resto de P1: B-04, B-05, B-06, B-07, B-08, E-07, E-08, E-09, E-11, E-12, E-13.
-
-**Protocolo de *playtest* mínimo (repetir al final de cada sesión):**
-
-- [ ] Partida completa hasta el *game over* sin excepciones en consola.
-- [ ] 20 reinicios seguidos: puntuación a 0, velocidad inicial correcta, sin entidades fantasma.
-- [ ] Recoger cada power-up dos veces seguidas y verificar que los tiempos no se apilan.
-- [ ] Alcanzar los 4 escenarios y volver a bajar de puntuación (comprobar que el nivel baja).
-- [ ] `Esc` en mitad de partida y volver (cuando exista pausa).
-- [ ] Medir FPS con el HUD de la consola; anotar en `docs/playtests.md`.
-
-**Criterio de salida:** rúbrica de *playtest* completa y 30 min sin caídas. Cero bugs P0 abiertos.
-
----
-
-## 6. Fase 2 — Contrato de juego y lanzador
-
-**Objetivo:** que la arcade pueda ejecutar cualquier juego sin tocar su código.
-
-### 6.1 Decisión de arquitectura: subproceso (recomendada)
-
-Dos opciones:
-
-| | **A. Subproceso** ✅ | **B. En proceso** |
-|---|---|---|
-| Cómo | El lanzador arranca cada juego como proceso hijo | El lanzador importa `game.main()` |
-| Ventajas | Aislamiento total: si un juego cae, la arcade sigue. `Ursina()` se instancia una vez por proceso. Recursos liberados al salir. | Una sola ventana, transiciones más rápidas. |
-| Inconvenientes | Unos milisegundos de más al arrancar; dos ventanas (se oculta la del lanzador). | `Ursina()` es efectivamente un singleton; liberar audio y escena entre juegos es frágil. |
-| Riesgo | Bajo | Alto |
-
-**Se adopta A.** Es el mismo patrón que usan los lanzadores de verdad y, sobre todo, permite seguir
-desarrollando los juegos por separado.
-
-### 6.2 Contrato de resultado
-
-Cada juego, al terminar una partida, escribe un JSON en la ruta que le indique el lanzador mediante
-la variable de entorno `ARCADE_RESULT_PATH`. Se usa **archivo y no `stdout`** porque Panda3D escribe
-su propio log en la salida estándar y sería frágil de parsear.
-
-```json
-{
-  "game": "blastoff",
-  "version": "0.1.0",
-  "score": 1250,
-  "duration_ms": 214300,
-  "stage_reached": 3,
-  "ended_reason": "score_below_zero",
-  "started_at": "2026-12-12T18:04:11Z",
-  "extra": { "coins": 120, "diamonds": 40, "bombs": 3 }
-}
-```
-
-`ended_reason` ∈ `game_over` · `quit` · `crash`. Si el juego se cierra sin resultado, el lanzador lo
-trata como `quit` y no envía nada al marcador (un cierre no es una puntuación).
-
-```python
-# core/result.py  (esqueleto)
-import json, os
-from dataclasses import dataclass, asdict
-
-@dataclass
-class GameResult:
-    game: str
-    version: str
-    score: int
-    duration_ms: int
-    stage_reached: int = 0
-    ended_reason: str = "game_over"
-
-    def publish(self) -> None:
-        path = os.environ.get("ARCADE_RESULT_PATH")
-        if not path:
-            return                      # ejecución suelta: no hay marcador, no pasa nada
-        with open(path, "w", encoding="utf-8") as fh:
-            json.dump(asdict(self), fh, ensure_ascii=False)
-```
-
-```python
-# arcade/runner.py  (esqueleto)
-import json, os, subprocess, sys, uuid
-from pathlib import Path
-
-RUNS = Path(os.environ["LOCALAPPDATA"]) / "Arcade3D" / "runs"
-
-def run_game(game_id: str) -> dict | None:
-    RUNS.mkdir(parents=True, exist_ok=True)
-    out = RUNS / f"{uuid.uuid4().hex}.json"
-    env = {**os.environ, "ARCADE_RESULT_PATH": str(out)}
-
-    if getattr(sys, "frozen", False):
-        cmd = [sys.executable, "--game", game_id]     # el propio .exe se relanza
-    else:
-        cmd = [sys.executable, "-m", f"games.{game_id}.game"]
-
-    subprocess.run(cmd, env=env, check=False)
-    return json.loads(out.read_text(encoding="utf-8")) if out.exists() else None
-```
-
-> En el `.exe` empaquetado, `sys.executable` es el propio binario: por eso `main.py` debe leer
-> `--game` **antes** de construir el menú y limitarse a ejecutar ese juego.
-
-### 6.3 Sistema de modificadores de velocidad (arregla E-02 y E-03)
-
-Una sola fuente de verdad: la velocidad **se calcula**, no se multiplica y desmultiplica.
-
-```python
-class SpeedController:
-    def __init__(self, base: float):
-        self.base = base          # la dificultad por tiempo escribe aquí
-        self.slowmo = False
-        self.soda = False
-
-    @property
-    def value(self) -> float:
-        factor = 1.0
-        if self.slowmo:
-            factor *= 0.5
-        if self.soda:
-            factor *= 1.6
-        return self.base * factor
-```
-
-Ventajas: recoger dos veces el mismo power-up no apila nada, terminar uno no corrompe al otro y el
-incremento de dificultad (`base += 0.4`) sigue funcionando. Se puede probar sin abrir ventana.
-
-### 6.4 Tareas
-
-- [ ] Envolver cada juego en `def main()` con guarda `if __name__ == "__main__":` (E-19).
-- [ ] Añadir `asset_path()` y migrar todas las rutas (X-01).
-- [ ] Implementar `core/result.py` y `publish()` al terminar partida en ambos juegos.
-- [ ] Implementar `arcade/registry.py` con el catálogo de juegos.
-- [ ] Implementar el menú del lanzador (Ursina `Button` o similar) con: título, miniatura,
-      récord local, récord global y botón Jugar.
-- [ ] Ocultar el lanzador mientras corre el juego y recuperarlo al volver.
-- [ ] Manejar el caso «el juego no escribió resultado».
-
-**Criterio de salida:** desde el menú se lanzan los dos juegos, se juega, se vuelve al menú y el
-resultado se registra en la base local. Si un juego se cierra a lo bruto, la arcade sigue viva.
+| ID | Estado | Problema | Solución |
+|---|---|---|---|
+| X-01 | ✅ | Rutas de recursos relativas al directorio de trabajo. | `core.boot.prepare_assets()` + `application.asset_folder`. |
+| X-02 | 🟡 | Código duplicado de arranque y de hooks de captura. | Movido a `core/boot.py`; los juegos nuevos aún montan la ventana a nivel de módulo. |
+| X-03 | 🟡 | Estado global de módulo. | BlastOff ya es una clase; Escape del bosque sigue con globales (fase 2). |
+| X-04 | ✅ | Recursos duplicados entre juegos. | `assets/shared/` sin copias; `grass.jpg` y `bg1.png` deduplicados. |
+| X-05 | ⬜ | Sin estilo ni análisis estático. | `ruff` + `ruff format` + `pytest` para lógica pura. |
+| X-06 | ✅ | *(nuevo)* Nombres de archivo colisionando entre juegos. | Prefijo por juego (`blastoff_bgN.png`, `escape_bgN.png`); regla documentada en el README. |
+| X-07 | ⬜ | *(nuevo)* Los `.obj` fuente (26 MB) siguen versionados junto a los `.bam`. | Decidir si se sacan del repositorio o se pasan a Git LFS. |
 
 ---
 
-## 7. Fase 3 — Jugabilidad
+## 5. Fases
 
-**Objetivo:** que sea divertido, no sólo estable.
+### Fase 0 — Repositorio, entorno y estructura ✅
 
-- **Curva de dificultad** en ambos juegos con tabla explícita (velocidad, frecuencia de obstáculos,
-  duración de power-ups por minuto jugado). Hoy BlastOff no tiene curva y Escape sólo sube velocidad.
-- **Feedback:** *juice* mínimo — sacudida de cámara, parpadeo de la puntuación al sumar, flash al
-  recibir daño, sonido distinto por tipo de recogida (B-07).
-- **Legibilidad:** que el jugador entienda por qué perdió. En Escape, indicar qué enemigo golpeó;
-  en BlastOff, distinguir visualmente las bombas de −10 y de −50.
-- **Balance de power-ups:** duraciones y probabilidades; hoy el escudo dura 10 s y la cámara lenta 5 s
-  sin criterio documentado.
-- **Curva de puntuación:** en BlastOff, −50 por bomba con +1 por moneda es una relación muy dura;
-  revisar con datos de partidas reales.
-- **Accesibilidad mínima:** remapeo de teclas, volumen, opción de ventana completa.
+Hecho: repositorio git, `.gitignore`, `.gitattributes`, `requirements*.txt`, documentación,
+reestructuración a `core/` + `games/` + `assets/`, catálogo de juegos y lanzador CLI.
 
-**Herramienta:** registrar cada partida en local (`docs/playtests.md` + JSON) para decidir con datos
-en vez de con sensación. Cinco partidas por sesión con puntuación, duración y causa de muerte.
+Pendiente: `CREDITS.md` con licencias, entorno virtual, `ruff`, y decidir qué hacer con los `.obj`.
 
-**Criterio de salida:** dos personas distintas juegan 10 minutos y saben qué hacer sin explicación.
+### Fase 1 — Depuración 🟡
 
----
+Corregidos todos los P0 y la mayoría de los P1 de §4. Lo que queda:
 
-## 8. Fase 4 — Persistencia y Supabase
+1. Pulido visual: jugador de Escape (E-21), suelo de Plataformas (N-04), jugador de Obstáculos (N-12).
+2. Instrucciones y fin de partida en Disparos, Plataformas y Obstáculos (N-06, N-14).
+3. Rendimiento de Escape: atlas de texturas (E-16) y barras de vida (E-17).
+4. Protocolo de *playtest*: 20 reinicios por juego, recoger cada power-up dos veces y comprobar que
+   los tiempos no se apilan, alcanzar los cuatro escenarios y bajar de puntuación.
 
-### 8.1 Local primero
+**Criterio de salida:** rúbrica de *playtest* completa y 30 min sin caídas.
 
-SQLite en `%LOCALAPPDATA%\Arcade3D\arcade.db`:
+### Fase 2 — Contrato de juego y lanzador 🟡
+
+Hecho: `core/registry.py` (catálogo) y `run.py` (lanzamiento en proceso aparte).
+
+Pendiente:
+
+- `core/result.py` con el contrato `GameResult` y publicación por archivo JSON
+  (`%LOCALAPPDATA%\Arcade3D\runs\<uuid>.json`), para que cada juego entregue su resultado;
+- menú gráfico de la arcade (Ursina `Button`), miniaturas y récords;
+- ocultar el lanzador mientras corre el juego.
+
+**Criterio de salida:** desde el menú se lanzan los cinco juegos, se juega, se vuelve y el resultado
+queda registrado localmente.
+
+### Fase 3 — Jugabilidad ⬜
+
+Curva de dificultad con datos, *feedback* (sacudida, destellos, sonidos distintos), legibilidad,
+balance de power-ups y accesibilidad mínima. Ver §4 de este plan y el protocolo de *playtest*.
+
+### Fase 4 — Supabase ⬜
+
+Local primero (SQLite + cola de sincronización), luego nube. Esquema:
 
 ```sql
-create table runs (
-  id            integer primary key autoincrement,
-  game_id       text    not null,
-  score         integer not null,
-  duration_ms   integer not null,
-  stage_reached integer default 0,
-  played_at     text    not null,
-  synced        integer not null default 0
-);
-```
-
-Toda partida se guarda siempre en local; la nube es un extra, nunca un requisito para jugar.
-
-### 8.2 Esquema en Supabase
-
-```sql
--- catálogo
 create table games (
-  id          text primary key,          -- 'blastoff', 'escape_bosque'
+  id          text primary key,          -- 'blastoff', 'escape_bosque', ...
   title       text not null,
   sort_order  integer not null default 0
 );
 
--- partidas
 create table scores (
   id             bigint generated always as identity primary key,
   game_id        text not null references games(id),
@@ -394,17 +287,11 @@ create table scores (
 
 create index scores_game_best_idx on scores (game_id, score desc, created_at desc);
 
--- récord por jugador y juego
 create view leaderboard as
-select game_id,
-       player_name,
-       max(score)      as best_score,
-       count(*)        as runs,
-       max(created_at) as last_played
+select game_id, player_name, max(score) as best_score, count(*) as runs, max(created_at) as last_played
 from scores
 group by game_id, player_name;
 
--- marcador semanal
 create view leaderboard_weekly as
 select game_id, player_name, max(score) as best_score
 from scores
@@ -412,171 +299,122 @@ where created_at > now() - interval '7 days'
 group by game_id, player_name;
 ```
 
-### 8.3 Seguridad (RLS)
+Seguridad: RLS con lectura pública y **sin** política de `INSERT` para `anon`; las partidas se envían
+por una Edge Function `submit-score` con `service_role`, que valida rangos y coherencia
+puntuación/duración. La `service_role` **nunca** va en el cliente.
 
-```sql
-alter table scores enable row level security;
-alter table games  enable row level security;
+> Limitación honesta: cualquier clave incluida en un `.exe` se puede extraer y un cliente puede
+> mentir sobre su puntuación. La mitigación real es la validación de plausibilidad en servidor.
 
-create policy "games: lectura pública"  on games  for select using (true);
-create policy "scores: lectura pública" on scores for select using (true);
+### Fase 5 — Empaquetado `.exe` ⬜
 
--- sin policy de INSERT para anon: sólo la Edge Function (service_role) inserta
-```
+PyInstaller en modo *one-folder*; incluir `panda3d/etc/Config.prc`, las DLL de `panda3d/bin` y la
+carpeta `assets/`. Probar en una máquina sin Python. Cuidado: los juegos cargan recursos por nombre,
+así que hay que empaquetar `assets/` completa y mantener la misma estructura relativa.
 
-- El cliente **nunca** lleva la `service_role`. Sólo `SUPABASE_URL` + `SUPABASE_ANON_KEY` en `.env`.
-- Autenticación anónima de Supabase (`signInAnonymously`) para tener `auth.uid()` estable por
-  dispositivo.
-- Validación del lado servidor en una Edge Function `submit-score`: rango de puntuación, duración
-  mínima, coherencia puntuación/segundo máxima, límite de envíos por jugador y hora.
+### Fase 6 — Portal web ⬜
 
-> **Aviso honesto:** cualquier clave incluida en un `.exe` se puede extraer, y un cliente puede
-> mentir sobre su puntuación. La mitigación real es la validación de plausibilidad en servidor, no
-> el secreto de la clave. Para un proyecto académico es suficiente; se documenta como limitación
-> conocida en `docs/seguridad.md`.
+Sitio estático con el catálogo, capturas, tabla de récords leída de Supabase y descarga del `.exe`.
+Ursina no puede correr en el navegador, así que «jugar en web» implicaría reescribir los juegos
+(fase 7).
 
-### 8.4 Sincronización
+### Fase 7 — `.apk` ⬜
 
-- Cola `runs` con `synced = 0`.
-- Al abrir la arcade y al terminar cada partida: subir pendientes con reintentos y *backoff*.
-- Si no hay red, la arcade funciona igual y muestra el marcador local.
-- Fusionar en la vista: récord local vs. global, marcado visualmente.
-
-### 8.5 Tareas
-
-- [ ] Crear el proyecto en Supabase + tablas + vistas + RLS.
-- [ ] Cliente Python (`core/supabase_client.py`) con `httpx` o `supabase-py`.
-- [ ] Edge Function `submit-score` con validación.
-- [ ] Cola local y sincronización.
-- [ ] Pantalla de marcador: top 10 global, top 10 semanal, mis mejores.
-- [ ] Entrada de apodo en el menú (validada y persistida).
-- [ ] `.env.example` + `python-dotenv`.
-
-**Criterio de salida:** se juega sin red, se apaga, se enciende con red y las partidas aparecen en el
-marcador global sin perder ninguna.
-
----
-
-## 9. Fase 5 — Empaquetado `.exe`
-
-- **PyInstaller en modo *one-folder*** (no `--onefile`): arranca más rápido y evita falsos positivos
-  de antivirus.
-- Contenido obligatorio:
-  - `panda3d/etc/Config.prc` junto al ejecutable.
-  - DLL de `panda3d/bin/` (usar `collect_all('panda3d')` en el `.spec`).
-  - `panda3d-gltf` y `panda3d-simplepbr` (sus DLL también).
-  - Assets de cada juego, con rutas resueltas por `asset_path()`.
-- `--noconsole` sólo en la versión final: en desarrollo, consola visible y log a archivo.
-- Probar **en una máquina sin Python instalado** (máquina virtual limpia).
-- Icóno propio y metadatos de versión.
-
-**Criterio de salida:** un `.exe` que, en un Windows limpio, abre el menú, lanza ambos juegos y
-guarda la puntuación.
-
----
-
-## 10. Fase 6 — Portal web
-
-Dado que Ursina no puede ejecutarse en el navegador (§11), se separa el problema:
-
-- **Portal (sí):** sitio estático (`Astro` o `React` + Vite) en Cloudflare Pages/Vercel con
-  descripción de la arcade, capturas, tabla de récords leída de Supabase, y botón de descarga del
-  `.exe`. Coste bajo, riesgo bajo, y cumple «que sirva como arcade para probar todos los juegos»
-  como escaparate.
-- **Jugar en el navegador (no, por ahora):** implicaría reescribir los juegos en WebGL/Phaser o
-  WebAssembly. Se decide en la fase 7.
-
-**Criterio de salida:** URL pública con el marcador real en vivo.
-
----
-
-## 11. Fase 7 — Web jugable y `.apk`: decisión
-
-| Opción | Qué implica | Coste | Riesgo | Resultado |
-|---|---|---|---|---|
-| **A. Sólo portal web + `.exe`** | Lo descrito en la fase 6 | Bajo | Bajo | Web informativa; Android no |
-| **B. *UrsinaForMobile*** | Portar los dos juegos con el proyecto comunitario de Panda3D en Android | Medio | **Alto**: soporte táctil mínimo (un sólo evento tipo ratón), sin garantías, mantenimiento incierto | `.apk` experimental |
-| **C. Reescribir en web** | Los dos juegos en Phaser/Three.js; luego `.apk` con Capacitor | Alto | Medio | **Web jugable + `.apk`** de una vez |
-| **D. Híbrido** | Mantener los `.exe` (Ursina, válidos como práctica) y construir una versión web aparte para Android | Alto | Medio | Ambos, con doble mantenimiento |
-
-**Recomendación:** ejecutar **A** ahora (fase 6) y decidir **B/C/D** después de la fase 4, cuando el
-producto de escritorio ya funcione y se sepa cuánto tiempo real hay disponible.
-
----
-
-## 12. Calidad y CI
-
-- **Estilo:** `ruff` + `ruff format`; pre-commit opcional.
-- **Pruebas:** `pytest` sólo para lógica pura y sin ventana — `SpeedController`, cálculo de nivel,
-  serialización de `GameResult`, cola de sincronización, validación de puntuación. No se automatiza
-  el render.
-- **CI (GitHub Actions, `windows-latest`):** instalar dependencias, `ruff check`, `pytest`, y en
-  *tags*, construir el `.exe` y adjuntarlo al release.
-- **Rendimiento:** medir FPS y tiempo de arranque en cada hito; anotar en `docs/rendimiento.md`.
-- **Definición de terminado** de cualquier tarea: compila, pasa `ruff`, se ha jugado, y está
-  registrado en este plan (tarea marcada).
-
----
-
-## 13. Riesgos
-
-| Riesgo | Probabilidad | Impacto | Mitigación |
+| Opción | Coste | Riesgo | Resultado |
 |---|---|---|---|
-| PyInstaller + Panda3D + Python 3.14 da problemas | Media | Alto | Fijar Python 3.11 para empaquetar; probar el `.exe` en la fase 5 y no al final |
-| El `.apk` no es viable con este stack | Alta | Medio | Decidir con la tabla de §11; el `.exe` y el portal no dependen de ello |
-| El alcance crece sin control (más juegos, más features) | Alta | Alto | Una fase por vez; nada nuevo hasta cerrar la anterior |
-| Assets sin licencia clara | Media | Medio | `CREDITS.md` en la fase 0; sustituir si alguna licencia no permite distribuir |
-| Los juegos no son divertidos ni refinados | Media | Alto | Fase 3 con *playtests* y datos, antes del ranking |
-| Falta de tiempo por la escuela | Alta | Alto | Fases 0–2 y 5 ya dan un producto entregable y demostrable |
-| Fugas de entidades de Ursina | Media | Medio | Protocolo de 20 reinicios; contadores de entidades en el HUD de depuración |
+| A. Sólo portal + `.exe` | Bajo | Bajo | Web informativa; sin Android |
+| B. *UrsinaForMobile* | Medio | Alto (experimental, táctil limitado) | `.apk` de los juegos actuales |
+| C. Reescribir en web (Phaser) + Capacitor | Alto | Medio | Web jugable **y** `.apk` |
+| D. Híbrido | Alto | Medio | Ambos, con doble mantenimiento |
+
+Recomendación: ejecutar A y decidir B/C después de la fase 4.
+
+### Fase 8 — Release y CI ⬜
+
+`ruff check`, `pytest` de la lógica pura y construcción del `.exe` en un *tag* desde GitHub Actions
+(`windows-latest`).
 
 ---
 
-## 14. Decisiones abiertas
+## 6. Calidad
 
-Necesitan tu criterio; conviene cerrarlas antes de la fase 2:
+- **Estilo:** `ruff` + `ruff format`.
+- **Pruebas:** `pytest` sólo para lógica sin ventana: `SpeedController`, cálculo de nivel,
+  serialización de resultados, validación de puntuación, cola de sincronización.
+- **Rendimiento:** medir FPS y arranque en cada hito y anotarlo en `docs/rendimiento.md`.
+- **Definición de terminado:** compila, pasa `ruff`, se ha jugado y la tarea está marcada aquí.
 
-1. **Nombre del proyecto:** ¿«Arcade 3D», «Cubolandia Arcade», «Arcade UADEO»…? Afecta al título de
-   ventana, al portal y al nombre del `.exe`.
-2. **Tema de BlastOff:** el arte actual es de bosque y el nombre es espacial, y Escape del bosque
-   también es de bosque. ¿Se unifican ambos bajo una misma estética?
-3. **Prioridad de plataforma:** ¿`.exe` primero y Android sólo si sobra tiempo, o Android es
+---
+
+## 7. Riesgos
+
+| Riesgo | Prob. | Impacto | Mitigación |
+|---|---|---|---|
+| PyInstaller + Panda3D + Python 3.14 falla | Media | Alto | Probar el `.exe` pronto; si falla, empaquetar con 3.11 sin cambiar el código |
+| Nombres de recurso repetidos entre juegos | Media | Medio | Regla documentada (X-06); renombrar con prefijo del juego |
+| El `.apk` no es viable con este stack | Alta | Medio | Decidir con la tabla de la fase 7 |
+| El alcance crece (más juegos) | Alta | Alto | Una fase por vez; cerrar la fase 1 antes de añadir nada |
+| Licencias de recursos | Media | Medio | `CREDITS.md` en la fase 0 |
+| Falta de tiempo por la escuela | Alta | Alto | Fases 0–2 y 5 ya dan un producto demostrable |
+
+---
+
+## 8. Decisiones
+
+**Resueltas:**
+
+1. **Nombre del proyecto:** PyRepoArcade ✅
+2. **Versión de Python:** 3.14 ✅ (funciona con Ursina 8.3 + Panda3D 1.10.16; si el empaquetado
+   falla, se usa 3.11 sólo para construir el `.exe`).
+3. **Estructura:** `core/` + `games/<id>/` + `assets/<id>/` + `assets/shared/` ✅
+4. **Reinicio de los juegos:** subproceso por juego ✅
+
+**Abiertas:**
+
+1. **Tema visual de BlastOff:** el arte mezcla bosque y espacio, y el nombre es espacial. ¿Se
+   unifica con el resto?
+2. **Prioridad de plataforma:** ¿`.exe` primero y Android sólo si sobra tiempo, o Android es
    requisito de entrega?
-4. **Identidad del jugador:** ¿sólo un apodo por defecto, o cuenta anónima persistente por
-   dispositivo? (recomendado: apodo + `auth.uid()` anónimo).
-5. **¿Reestructurar carpetas ahora** (`games/<id>/`) o después de la fase 1, cuando los bugs P0 estén
-   cerrados? (recomendado: después).
-6. **Versión de Python a fijar:** ¿3.11 (más segura para empaquetar) o 3.14 (la que ya funciona)?
-7. **¿Se conservan los juegos como práctica de la materia** (misma estética y controles) o se
-   rediseñan como producto?
+3. **Identidad del jugador:** ¿sólo apodo, o cuenta anónima persistente por dispositivo?
+4. **Los `.obj` fuente:** ¿se quedan en el repositorio, pasan a Git LFS o se sacan?
+5. **Los tres juegos nuevos:** ¿se convierten en juegos «de verdad» (menú, fin de partida, récord)
+   o se quedan como prácticas dentro de la arcade?
 
 ---
 
-## 15. Calendario sugerido
+## 9. Calendario sugerido
 
 Suponiendo ~8 h/semana, en paralelo con la escuela:
 
 | Semanas | Fase | Hito |
 |---|---|---|
-| 1 | 0 | **M1** Repo reproducible y limpio |
-| 2–3 | 1 | **M2** Los dos juegos sin bugs P0, 30 min estables |
-| 4–6 | 2 | **M3** Lanzador funcionando con ambos juegos |
-| 7–8 | 3 | **M4** Jugabilidad ajustada con datos de *playtest* |
-| 9–10 | 4 | **M5** Leaderboard en vivo en Supabase |
-| 11–12 | 5 | **M6** `.exe` distribuible |
-| 13–14 | 6 | **M7** Portal web publicado |
-| 15+ | 7 | **M8** Decisión y, si aplica, `.apk` |
+| 1 | 0 | ✅ Repo reproducible y reestructurado |
+| 2–3 | 1 | Los cinco juegos sin bugs P0 y con pulido visual |
+| 4–5 | 3 | Jugabilidad ajustada con datos de *playtest* |
+| 6–7 | 2 | Menú gráfico de la arcade y resultados |
+| 8–9 | 4 | Leaderboard en vivo en Supabase |
+| 10–11 | 5 | `.exe` distribuible |
+| 12–13 | 6 | Portal web publicado |
+| 14+ | 7 | Decisión y, si aplica, `.apk` |
 
 ---
 
-## 16. Registro de avance
+## 10. Registro de avance
 
 - [x] Diagnóstico inicial del código y del entorno
-- [x] `README.md` y `PLAN_DESARROLLO.md`
-- [x] `.gitignore`, `requirements.txt`, `requirements-dev.txt`, repositorio git inicializado
-- [ ] Fase 0 completada
-- [ ] Fase 1 completada
-- [ ] Fase 2 completada
+- [x] README y plan de desarrollo
+- [x] Corrección de los bugs P0 de BlastOff y Escape del bosque
+- [x] Sistema de vidas y combos en BlastOff
+- [x] Sistema de velocidad de Escape del bosque (`SpeedController`)
+- [x] Modelos `.bam` y efectos sin luces en Escape del bosque
+- [x] Reestructuración a `core/` + `games/` + `assets/`
+- [x] Recursos compartidos sin duplicados
+- [x] Los tres juegos nuevos arrancan
+- [x] Catálogo de juegos y `run.py`
+- [x] Herramienta de capturas
+- [ ] Fase 0 completada (faltan `CREDITS.md`, `.venv` y `ruff`)
+- [ ] Fase 1 completada (pulido visual pendiente)
+- [ ] Fase 2 completada (menú gráfico)
 - [ ] Fase 3 completada
 - [ ] Fase 4 completada
 - [ ] Fase 5 completada
