@@ -15,11 +15,8 @@
 
 ---
 
-## 1. Qué es esto
-
-Un repositorio con **cinco juegos** hechos con Ursina, unificados en una misma estructura de
-archivos, compartiendo recursos y código común. El objetivo final es una aplicación única tipo
-arcade con el `.exe`, un portal web y (si es viable) un `.apk`, con puntuaciones guardadas en
+## 1. Qué es PyRepoArcade
+Repositorio con juegos hechos con Ursina desarrollados durante la materia de Programacion grafica en 3D del 4to semestre, retomados y unificados en una misma estructura de archivos, compartiendo recursos y código común. El objetivo final es una aplicación única tipo arcade con el `.exe`, un portal web y (si es viable) un `.apk`, con puntuaciones guardadas en
 Supabase y un *leaderboard* por juego.
 
 Ahora mismo el repositorio ya tiene la **base técnica** de esa arcade:
@@ -235,9 +232,3 @@ Problemas visuales conocidos, anotados en el plan:
 - **Código:** Juan Francisco Hernandez Camacho.
 - **Asesoría académica:** Francisco Alonso Ochoa Reyes.
 - **Recursos gráficos y sonoros:** de práctica y de bancos de recursos libres; la autoría y las
-  licencias están **pendientes de documentar** en `CREDITS.md` (tarea de la fase 0 del plan).
-
-## 10. Licencia
-
-Pendiente de definir. Propuesta: **MIT** para el código y respetar la licencia de cada recurso en
-`CREDITS.md`.
