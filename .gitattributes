@@ -1,0 +1,13 @@
+# Tratamiento de tipos: evita que git normalice binarios de audio, imagen o modelos.
+* text=auto
+
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.webp binary
+*.ogg  binary
+*.mp3  binary
+*.wav  binary
+*.bam  binary
+*.obj  text
+*.mtl  text

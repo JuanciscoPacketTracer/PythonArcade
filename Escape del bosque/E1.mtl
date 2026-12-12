@@ -1,0 +1,56 @@
+# Blender MTL File: 'None'
+# Material Count: 5
+
+newmtl Material
+Ns 250.000000
+Ka 1.000000 1.000000 1.000000
+Kd 0.800000 0.800000 0.800000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.450000
+d 1.000000
+illum 2
+
+newmtl Material__48
+Ns 250.000000
+Ka 1.000000 1.000000 1.000000
+Kd 0.800000 0.800000 0.800000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.450000
+d 1.000000
+illum 2
+map_Kd C:\\Users\\JUAN2\\Downloads\\3DS - Pokemon X Y - 362 Glalie\\Pokemon XY\\Glalie\\images\\pm0362_00_Eye1.png
+
+newmtl Material__49
+Ns 250.000000
+Ka 1.000000 1.000000 1.000000
+Kd 0.800000 0.800000 0.800000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.450000
+d 1.000000
+illum 2
+map_Kd C:\\Users\\JUAN2\\Downloads\\3DS - Pokemon X Y - 362 Glalie\\Pokemon XY\\Glalie\\images\\pm0362_00_BodyA1.png
+
+newmtl Material__50
+Ns 250.000000
+Ka 1.000000 1.000000 1.000000
+Kd 0.800000 0.800000 0.800000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.450000
+d 1.000000
+illum 2
+map_Kd C:\\Users\\JUAN2\\Downloads\\3DS - Pokemon X Y - 362 Glalie\\Pokemon XY\\Glalie\\images\\pm0362_00_BodyB1.png
+
+newmtl Material__51
+Ns 250.000000
+Ka 1.000000 1.000000 1.000000
+Kd 0.800000 0.800000 0.800000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.450000
+d 1.000000
+illum 2
+map_Kd C:\\Users\\JUAN2\\Downloads\\3DS - Pokemon X Y - 362 Glalie\\Pokemon XY\\Glalie\\images\\pm0362_00_Iris1.png
